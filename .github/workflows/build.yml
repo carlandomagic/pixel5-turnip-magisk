@@ -72,24 +72,15 @@ jobs:
           from pathlib import Path
           p = Path("upstream-builder/build-turnip.sh")
           s = p.read_text()
-          old = '''# Download Mesa source
-          echo "Downloading Latest Mesa source ..." $'\n'
-          curl -sSL --fail "$mesaver" --output "$mesadir".zip
-
-          [ -t 1 ] && clear || true
-
-          echo "Extracting Mesa source..." $'\n'
-          unzip "$mesadir".zip &> /dev/null
-          rm -f "$mesadir".zip
-          cd $mesadir'''
-          new = '''# Fetch the exact Mesa release from a GitHub mirror to avoid GitLab archive rate limits.
+          start = s.index("# Download Mesa source")
+          end_marker = "cd $mesadir"
+          end = s.index(end_marker, start) + len(end_marker)
+          new = """# Fetch the exact Mesa release from a GitHub mirror to avoid GitLab archive rate limits.
           echo "Cloning Mesa 26.3.3 source..."
           git clone --depth 1 --branch "mesa-$mesa_ver" https://github.com/chaotic-cx/mesa-mirror.git "$mesadir"
           test -f "$mesadir/meson.build"
-          cd "$mesadir"'''
-          if old not in s:
-              raise SystemExit("Could not locate upstream Mesa download block; refusing to build an unpatched script.")
-          p.write_text(s.replace(old, new, 1))
+          cd "$mesadir""""
+          p.write_text(s[:start] + new + s[end:])
           PY
           grep -A5 -B2 'Cloning Mesa 26.3.3 source' upstream-builder/build-turnip.sh
 
