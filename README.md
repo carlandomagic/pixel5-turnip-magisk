@@ -10,7 +10,7 @@ The exact build inputs are kept in [versions.env](versions.env):
 
 The scheduled upstream checker compares stable Mesa tags and the builder's `stable-gcc-build` branch. When either advances, it opens a pull request updating the pinned inputs. The build workflow runs against that pull request; failed builds do not publish releases. Review and merge a successful update PR to build and publish a new release. Release builds never use a moving upstream branch.
 
-The build keeps the Android GCC/NDK sysroot at API 34 while setting Mesa's strict Android platform target to API 37 for the Pixel 5 LineageOS runtime and Vulkan extension allowlist.
+The build keeps the Android GCC/NDK sysroot at API 34 while setting Mesa's strict Android platform target to API 37 for the Pixel 5 LineageOS runtime and Vulkan extension allowlist. The installer requires Android API 35 or newer because the tested extension dependency chain includes `VK_KHR_map_memory2`, which Mesa's Android allowlist enables from API 35.
 
 ## Magisk app updates
 
