@@ -1,0 +1,81 @@
+name: Check upstream Mesa and builder
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: check-turnip-upstream
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Find latest stable Mesa tag and builder commit
+        id: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          MESA_TAG="$(git ls-remote --tags --refs https://github.com/chaotic-cx/mesa-mirror.git 'refs/tags/mesa-*' \
+            | awk -F/ '{print $NF}' \
+            | grep -E '^mesa-[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -n 1)"
+          BUILDER_REF="$(git ls-remote https://github.com/v3kt0r-87/Mesa-Turnip-Builder.git refs/heads/stable-gcc-build | awk 'NR==1 {print $1}')"
+          test -n "$MESA_TAG"
+          test -n "$BUILDER_REF"
+          MESA_VERSION="${MESA_TAG#mesa-}"
+          echo "mesa_version=$MESA_VERSION" >> "$GITHUB_OUTPUT"
+          echo "builder_ref=$BUILDER_REF" >> "$GITHUB_OUTPUT"
+          echo "Latest Mesa tag: $MESA_TAG"
+          echo "Builder commit: $BUILDER_REF"
+
+      - name: Update pinned inputs when upstream advances
+        id: update
+        shell: bash
+        env:
+          NEW_MESA_VERSION: ${{ steps.upstream.outputs.mesa_version }}
+          NEW_BUILDER_REF: ${{ steps.upstream.outputs.builder_ref }}
+        run: |
+          set -euo pipefail
+          source versions.env
+          if [ "$MESA_VERSION" = "$NEW_MESA_VERSION" ] && [ "$BUILDER_REF" = "$NEW_BUILDER_REF" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Pinned Mesa and builder are already current."
+            exit 0
+          fi
+          cat > versions.env <<EOF
+          MESA_VERSION=$NEW_MESA_VERSION
+          BUILDER_REF=$NEW_BUILDER_REF
+          EOF
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "Updated Mesa $MESA_VERSION -> $NEW_MESA_VERSION"
+          echo "Updated builder $BUILDER_REF -> $NEW_BUILDER_REF"
+
+      - name: Open update pull request
+        if: steps.update.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/update-turnip-upstream
+          delete-branch: true
+          commit-message: "Update pinned Mesa and Turnip builder"
+          title: "Update upstream Mesa and Turnip builder"
+          body: |
+            Automated upstream update proposal.
+
+            - Mesa source: latest stable numeric tag from `chaotic-cx/mesa-mirror`.
+            - Android builder: current `stable-gcc-build` commit from `v3kt0r-87/Mesa-Turnip-Builder`.
+
+            The pull request build must pass before this can be merged. No release is published from this branch.
+          labels: |
+            dependencies
+            automated
