@@ -81,7 +81,8 @@ jobs:
               'git clone --depth 1 --branch "mesa-$mesa_ver" https://github.com/chaotic-cx/mesa-mirror.git "$mesadir"',
               'test -f "$mesadir/meson.build"',
               'cd "$mesadir"',
-          ])          p.write_text(s[:start] + new + s[end:])
+          ])
+          p.write_text(s[:start] + new + s[end:])
           PY
           grep -A5 -B2 'Cloning Mesa 26.3.3 source' upstream-builder/build-turnip.sh
 
