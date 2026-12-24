@@ -41,11 +41,11 @@ jobs:
               raise SystemExit(f'Meson {meson} is too old; Mesa 26.3.3 requires >=1.5.0')
 
           output = subprocess.check_output(['glslangValidator', '--version'], text=True)
-          match = re.search(r'(?m)^\\s*GLSLANG Version:\\s*\\d+:([0-9]+(?:\\.[0-9]+)+)', output)
+          match = re.search(r'(?m)^\s*GLSLANG Version:\s*\d+:([0-9]+(?:\.[0-9]+)+)', output)
           if not match:
-              match = re.search(r'(?m)^\\s*Glslang Version:\\s*\\d+:([0-9]+(?:\\.[0-9]+)+)', output)
+              match = re.search(r'(?m)^\s*Glslang Version:\s*\d+:([0-9]+(?:\.[0-9]+)+)', output)
           if not match:
-              raise SystemExit('Could not parse glslangValidator version output:\\n' + output)
+              raise SystemExit('Could not parse glslangValidator version output:\n' + output)
           glslang = Version(match.group(1))
           if glslang < Version('12.2.0'):
               raise SystemExit(f'glslang {glslang} is too old; Turnip BVH build requires >=12.2.0')
@@ -73,12 +73,12 @@ jobs:
           p = Path("upstream-builder/build-turnip.sh")
           s = p.read_text()
           old = '''# Download Mesa source
-          echo "Downloading Latest Mesa source ..." $'\\n'
+          echo "Downloading Latest Mesa source ..." $'\n'
           curl -sSL --fail "$mesaver" --output "$mesadir".zip
 
           [ -t 1 ] && clear || true
 
-          echo "Extracting Mesa source..." $'\\n'
+          echo "Extracting Mesa source..." $'\n'
           unzip "$mesadir".zip &> /dev/null
           rm -f "$mesadir".zip
           cd $mesadir'''
@@ -148,7 +148,7 @@ jobs:
 
           DRIVER="$MODPATH/system/vendor/lib64/hw/vulkan.adreno.so"
           [ -f "$DRIVER" ] || abort "Turnip Vulkan driver is missing from the Magisk system/vendor overlay"
-          [ "$(od -An -tx1 -N4 "$DRIVER" | tr -d ' \\n')" = "7f454c46" ] || abort "Turnip driver is not a valid ELF file"
+          [ "$(od -An -tx1 -N4 "$DRIVER" | tr -d ' \n')" = "7f454c46" ] || abort "Turnip driver is not a valid ELF file"
 
           set_perm_recursive "$MODPATH/system" 0 0 0755 0644
           set_perm "$DRIVER" 0 0 0644 u:object_r:same_process_hal_file:s0
