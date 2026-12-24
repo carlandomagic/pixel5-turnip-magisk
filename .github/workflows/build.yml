@@ -25,6 +25,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
       - name: Load pinned build inputs
         shell: bash
         run: |
@@ -145,7 +148,7 @@ jobs:
               raise SystemExit('Expected exactly one cross-strip command')
           p.write_text(s.replace(old, new))
           PY
-          grep -A5 -B2 'Cloning Mesa $MESA_VERSION source' upstream-builder/build-turnip.sh
+          grep -A5 -B2 'Cloning Mesa $mesa_ver source' upstream-builder/build-turnip.sh
           grep -F -- "-Dplatform-sdk-version=$ANDROID_PLATFORM_API" upstream-builder/build-turnip.sh
           grep -F -- '-Dandroid-strict=true' upstream-builder/build-turnip.sh
 
