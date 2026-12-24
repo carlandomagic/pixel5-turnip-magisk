@@ -5,7 +5,17 @@ on:
   push:
     paths:
       - ".github/workflows/build.yml"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/check-upstream.yml"
       - "README.md"
+      - "versions.env"
+  pull_request:
+    paths:
+      - ".github/workflows/build.yml"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/check-upstream.yml"
+      - "README.md"
+      - "versions.env"
 
 permissions:
   contents: read
@@ -15,6 +25,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
+      - name: Load pinned build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          source versions.env
+          [[ "$MESA_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$BUILDER_REF" =~ ^[0-9a-f]{40}$ ]]
+          echo "MESA_VERSION=$MESA_VERSION" >> "$GITHUB_ENV"
+          echo "BUILDER_REF=$BUILDER_REF" >> "$GITHUB_ENV"
+          echo "BUILDER_SHORT=${BUILDER_REF:0:7}" >> "$GITHUB_ENV"
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -61,13 +82,19 @@ jobs:
           print(f'Meson OK: {meson}; glslang OK: {glslang}; Python modules OK')
           PY
 
-      - name: Get upstream Android Turnip Magisk builder
+      - name: Get pinned upstream Android Turnip Magisk builder
+        shell: bash
         run: |
-          git clone --depth 1 --branch stable-gcc-build https://github.com/v3kt0r-87/Mesa-Turnip-Builder.git upstream-builder
+          set -euo pipefail
+          git init upstream-builder
+          git -C upstream-builder remote add origin https://github.com/v3kt0r-87/Mesa-Turnip-Builder.git
+          git -C upstream-builder fetch --depth=1 origin "$BUILDER_REF"
+          git -C upstream-builder checkout --detach FETCH_HEAD
+          test "$(git -C upstream-builder rev-parse HEAD)" = "$BUILDER_REF"
           test -f upstream-builder/build-turnip.sh
           test -f upstream-builder/patches/20-default-env.py
-          sed -i 's/^mesa_ver="[^"]*"/mesa_ver="26.3.3"/' upstream-builder/build-turnip.sh
-          grep -Fx 'mesa_ver="26.3.3"' upstream-builder/build-turnip.sh
+          sed -i "s/^mesa_ver=\"[^\"]*\"/mesa_ver=\"$MESA_VERSION\"/" upstream-builder/build-turnip.sh
+          grep -Fx "mesa_ver=\"$MESA_VERSION\"" upstream-builder/build-turnip.sh
           grep -Fx 'sdkver="34"' upstream-builder/build-turnip.sh
           python3 - <<'PY'
           from pathlib import Path
@@ -121,13 +148,13 @@ jobs:
         run: |
           set -euo pipefail
           bash -x build-turnip.sh 2>&1 | tee ../turnip-build.log
-          git -C turnip_workdir/mesa-mesa-26.3.3 describe --tags --exact-match HEAD | grep -Fx 'mesa-26.3.3'
+          git -C "turnip_workdir/mesa-mesa-$MESA_VERSION" describe --tags --exact-match HEAD | grep -Fx "mesa-$MESA_VERSION"
           grep -F '"VK_KHR_map_memory2": 35' turnip_workdir/mesa-mesa-26.3.3/src/vulkan/util/vk_extensions.py
           ZIP="$(find turnip_workdir -maxdepth 1 -type f -name '*MAGISK*.zip' -print -quit)"
           test -n "$ZIP"
           ZIP_ABS="$PWD/$ZIP"
           PATCHDIR="$PWD/pixel5-module"
-          FINAL_ZIP="$PWD/../release/Pixel5-Adreno620-Turnip-26.3.3-Magisk.zip"
+          FINAL_ZIP="$PWD/../release/Pixel5-Adreno620-Turnip-${MESA_VERSION}-b${BUILDER_SHORT}-Magisk.zip"
           mkdir -p "$PATCHDIR" ../release
           unzip "$ZIP_ABS" -d "$PATCHDIR"
 
@@ -217,10 +244,30 @@ jobs:
           ui_print "Diagnostics saved to $OUT"
           ACTION
 
+          VERSION_CODE="$(( $(date -u +%Y%m%d) * 100 + GITHUB_RUN_NUMBER ))"
+          MODULE_VERSION="${MESA_VERSION}-b${BUILDER_SHORT}"
+          RELEASE_TAG="v${MESA_VERSION}-b${BUILDER_SHORT}-${GITHUB_SHA:0:7}"
+          ZIP_NAME="$(basename "$FINAL_ZIP")"
+          export VERSION_CODE MODULE_VERSION RELEASE_TAG ZIP_NAME
           sed -i 's/^name=.*/name=Freedreno Turnip Vulkan Driver (Pixel 5)/' "$PATCHDIR/module.prop"
-          sed -i 's/^versionCode=.*/versionCode=20261225/' "$PATCHDIR/module.prop"
-          sed -i 's#^description=.*#description=Mesa 26.3.3 Turnip Vulkan driver for Pixel 5 redfin (Adreno 620).#' "$PATCHDIR/module.prop"
+          sed -i "s/^version=.*/version=${MODULE_VERSION}/" "$PATCHDIR/module.prop"
+          sed -i "s/^versionCode=.*/versionCode=${VERSION_CODE}/" "$PATCHDIR/module.prop"
+          sed -i "s#^description=.*#description=Mesa ${MESA_VERSION} Turnip Vulkan driver for Pixel 5 redfin (Adreno 620).#" "$PATCHDIR/module.prop"
           sed -i '/^updateJson=/d' "$PATCHDIR/module.prop"
+          printf 'updateJson=https://raw.githubusercontent.com/carlandomagic/pixel5-turnip-magisk/main/update.json\n' >> "$PATCHDIR/module.prop"
+
+          python3 - <<'PY'
+          import json, os
+          payload = {
+              "version": os.environ["MODULE_VERSION"],
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "zipUrl": "https://github.com/carlandomagic/pixel5-turnip-magisk/releases/download/" + os.environ["RELEASE_TAG"] + "/" + os.environ["ZIP_NAME"],
+              "changelog": "https://github.com/carlandomagic/pixel5-turnip-magisk/releases/tag/" + os.environ["RELEASE_TAG"]
+          }
+          with open("../release/update.json", "w", encoding="utf-8") as f:
+              json.dump(payload, f, indent=2)
+              f.write("\n")
+          PY
 
           chmod 0755 "$PATCHDIR/customize.sh" "$PATCHDIR/uninstall.sh" "$PATCHDIR/action.sh"
           (cd "$PATCHDIR" && zip -qr "$FINAL_ZIP" .)
@@ -241,7 +288,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Pixel5-Adreno620-Turnip-26.3.3-Magisk
+          name: Pixel5-Adreno620-Turnip-Magisk
           path: release/*
           if-no-files-found: error
           retention-days: 30
