@@ -111,6 +111,8 @@ jobs:
               raise SystemExit('Expected exactly one cross-strip command')
           p.write_text(s.replace(old, new))
           PY
+          git -C upstream-builder/turnip_workdir/mesa-mesa-26.3.3 describe --tags --exact-match HEAD | grep -Fx 'mesa-26.3.3'
+          grep -F '"VK_KHR_map_memory2": 35' upstream-builder/turnip_workdir/mesa-mesa-26.3.3/src/vulkan/util/vk_extensions.py
           grep -A5 -B2 'Cloning Mesa 26.3.3 source' upstream-builder/build-turnip.sh
           grep -F -- '-Dplatform-sdk-version=37' upstream-builder/build-turnip.sh
           grep -F -- '-Dandroid-strict=true' upstream-builder/build-turnip.sh
@@ -146,7 +148,7 @@ jobs:
           readelf -h "$DRIVER"
           readelf -h "$DRIVER" | grep -Eq 'Class:[[:space:]]+ELF64'
           readelf -h "$DRIVER" | grep -Eq 'Machine:.*AArch64'
-          if readelf -S "$DRIVER" | grep -q '\\.debug_'; then
+          if readelf -S "$DRIVER" | grep -q '\.debug_'; then
             echo "Packaged driver still contains debug sections"
             exit 1
           fi
