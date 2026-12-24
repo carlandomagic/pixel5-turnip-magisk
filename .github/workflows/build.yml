@@ -29,6 +29,7 @@ jobs:
           echo "== Tool versions =="
           meson --version
           ninja --version
+          llvm-strip --version
           glslangValidator --version
           python3 --version
           echo "== Validate Mesa 26.3.3 requirements =="
@@ -96,11 +97,23 @@ jobs:
           new = '    -Dandroid-stub=true \\\n    -Dandroid-strict=true \\\n'
           if s.count(old) != 1:
               raise SystemExit('Expected exactly one android-stub Meson argument')
+          s = s.replace(old, new)
+          old = '"$TARGET_STRIP" --strip-unneeded libvulkan_freedreno.so\\n'
+          new = "\\n".join([
+              'llvm-strip --strip-unneeded libvulkan_freedreno.so',
+              "if readelf -S libvulkan_freedreno.so | grep -q '\\.debug_'; then",
+              '    echo "LLVM strip left debug sections in the driver"',
+              '    exit 1',
+              'fi',
+              '',
+          ])
+          if s.count(old) != 1:
+              raise SystemExit('Expected exactly one cross-strip command')
           p.write_text(s.replace(old, new))
           PY
           grep -A5 -B2 'Cloning Mesa 26.3.3 source' upstream-builder/build-turnip.sh
-          grep -Fx '    -Dplatform-sdk-version=37 \\' upstream-builder/build-turnip.sh
-          grep -Fx '    -Dandroid-strict=true \\' upstream-builder/build-turnip.sh
+          grep -F -- '-Dplatform-sdk-version=37' upstream-builder/build-turnip.sh
+          grep -F -- '-Dandroid-strict=true' upstream-builder/build-turnip.sh
 
       - name: Build Turnip and package Magisk module
         working-directory: upstream-builder
