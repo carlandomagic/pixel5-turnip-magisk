@@ -120,8 +120,8 @@ jobs:
           ABI="$(getprop ro.product.cpu.abi)"
           [ "$ABI" = "arm64-v8a" ] || abort "64-bit ARM userspace required; detected: $ABI"
           
-          GPU="$(getprop ro.hardware.vulkan)"
-          [ "$GPU" = "adreno" ] || abort "Qualcomm Adreno Vulkan HAL not detected; detected: $GPU"
+          # Do not rely on ro.hardware.vulkan: it is not consistently populated across ROMs.
+          [ -f /vendor/lib64/hw/vulkan.adreno.so ] || abort "Stock Adreno Vulkan HAL not found under /vendor"
           [ -c /dev/kgsl-3d0 ] || abort "KGSL device /dev/kgsl-3d0 is missing"
           
           SDK="$(getprop ro.build.version.sdk)"
@@ -144,8 +144,10 @@ jobs:
           UNINSTALL
           
           sed -i 's/^name=.*/name=Freedreno Turnip Vulkan Driver (Pixel 5)/' "$PATCHDIR/module.prop"
-          sed -i 's/^versionCode=.*/versionCode=20261223/' "$PATCHDIR/module.prop"
+          sed -i 's/^versionCode=.*/versionCode=20261224/' "$PATCHDIR/module.prop"
           sed -i 's#^description=.*#description=Mesa 26.3.3 Turnip Vulkan driver for Pixel 5 redfin (Adreno 620).#' "$PATCHDIR/module.prop"
+          # Do not advertise the upstream builder's update feed for this device-specific module.
+          sed -i '/^updateJson=/d' "$PATCHDIR/module.prop"
           
           chmod 0755 "$PATCHDIR/customize.sh" "$PATCHDIR/uninstall.sh"
           (cd "$PATCHDIR" && zip -qr "$FINAL_ZIP" .)
