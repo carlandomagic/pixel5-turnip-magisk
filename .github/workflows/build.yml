@@ -1,0 +1,48 @@
+name: Build Pixel 5 Turnip Magisk module
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build.yml"
+      - "README.md"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build patchelf unzip curl flex bison zip lld xz-utils ccache pkg-config python3 python3-pip git
+          python3 -m pip install --user --break-system-packages "meson>=1.4.0"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Get upstream Android Turnip Magisk builder
+        run: |
+          git clone --depth 1 --branch stable-gcc-build https://github.com/v3kt0r-87/Mesa-Turnip-Builder.git upstream-builder
+          test -f upstream-builder/build-turnip.sh
+          test -f upstream-builder/patches/20-default-env.py
+
+      - name: Build Turnip and package Magisk module
+        working-directory: upstream-builder
+        run: |
+          bash build-turnip.sh
+          ZIP="$(find turnip_workdir -maxdepth 1 -type f -name '*MAGISK*.zip' -print -quit)"
+          test -n "$ZIP"
+          unzip -t "$ZIP"
+          mkdir -p ../release
+          cp "$ZIP" ../release/Pixel5-Adreno620-Turnip-Magisk.zip
+          sha256sum ../release/Pixel5-Adreno620-Turnip-Magisk.zip | tee ../release/SHA256SUMS.txt
+
+      - name: Upload flashable module
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pixel5-Adreno620-Turnip-Magisk
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
