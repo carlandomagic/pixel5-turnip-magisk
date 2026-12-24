@@ -98,8 +98,8 @@ jobs:
           if s.count(old) != 1:
               raise SystemExit('Expected exactly one android-stub Meson argument')
           s = s.replace(old, new)
-          old = '"$TARGET_STRIP" --strip-unneeded libvulkan_freedreno.so\\n'
-          new = "\\n".join([
+          old = '"$TARGET_STRIP" --strip-unneeded libvulkan_freedreno.so\n'
+          new = "\n".join([
               'llvm-strip --strip-unneeded libvulkan_freedreno.so',
               "if readelf -S libvulkan_freedreno.so | grep -q '\\.debug_'; then",
               '    echo "LLVM strip left debug sections in the driver"',
@@ -111,8 +111,6 @@ jobs:
               raise SystemExit('Expected exactly one cross-strip command')
           p.write_text(s.replace(old, new))
           PY
-          git -C upstream-builder/turnip_workdir/mesa-mesa-26.3.3 describe --tags --exact-match HEAD | grep -Fx 'mesa-26.3.3'
-          grep -F '"VK_KHR_map_memory2": 35' upstream-builder/turnip_workdir/mesa-mesa-26.3.3/src/vulkan/util/vk_extensions.py
           grep -A5 -B2 'Cloning Mesa 26.3.3 source' upstream-builder/build-turnip.sh
           grep -F -- '-Dplatform-sdk-version=37' upstream-builder/build-turnip.sh
           grep -F -- '-Dandroid-strict=true' upstream-builder/build-turnip.sh
@@ -123,6 +121,8 @@ jobs:
         run: |
           set -euo pipefail
           bash -x build-turnip.sh 2>&1 | tee ../turnip-build.log
+          git -C turnip_workdir/mesa-mesa-26.3.3 describe --tags --exact-match HEAD | grep -Fx 'mesa-26.3.3'
+          grep -F '"VK_KHR_map_memory2": 35' turnip_workdir/mesa-mesa-26.3.3/src/vulkan/util/vk_extensions.py
           ZIP="$(find turnip_workdir -maxdepth 1 -type f -name '*MAGISK*.zip' -print -quit)"
           test -n "$ZIP"
           ZIP_ABS="$PWD/$ZIP"
