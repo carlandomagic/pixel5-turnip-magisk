@@ -145,8 +145,8 @@ jobs:
               raise SystemExit('Expected exactly one cross-strip command')
           p.write_text(s.replace(old, new))
           PY
-          grep -A5 -B2 'Cloning Mesa 26.3.3 source' upstream-builder/build-turnip.sh
-          grep -F -- '-Dplatform-sdk-version=37' upstream-builder/build-turnip.sh
+          grep -A5 -B2 'Cloning Mesa $MESA_VERSION source' upstream-builder/build-turnip.sh
+          grep -F -- "-Dplatform-sdk-version=$ANDROID_PLATFORM_API" upstream-builder/build-turnip.sh
           grep -F -- '-Dandroid-strict=true' upstream-builder/build-turnip.sh
 
       - name: Build Turnip and package Magisk module
@@ -156,7 +156,7 @@ jobs:
           set -euo pipefail
           bash -x build-turnip.sh 2>&1 | tee ../turnip-build.log
           git -C "turnip_workdir/mesa-mesa-$MESA_VERSION" describe --tags --exact-match HEAD | grep -Fx "mesa-$MESA_VERSION"
-          grep -F '"VK_KHR_map_memory2": 35' turnip_workdir/mesa-mesa-26.3.3/src/vulkan/util/vk_extensions.py
+          grep -F '"VK_KHR_map_memory2": 35' "turnip_workdir/mesa-mesa-$MESA_VERSION/src/vulkan/util/vk_extensions.py"
           ZIP="$(find turnip_workdir -maxdepth 1 -type f -name '*MAGISK*.zip' -print -quit)"
           test -n "$ZIP"
           ZIP_ABS="$PWD/$ZIP"
