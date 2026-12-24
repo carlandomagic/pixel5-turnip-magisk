@@ -6,9 +6,9 @@ This repository builds a Pixel 5-specific Magisk module containing Mesa Turnip (
 
 GitHub Actions builds Mesa **26.3.3** using the upstream
 [v3kt0r-87/Mesa-Turnip-Builder](https://github.com/v3kt0r-87/Mesa-Turnip-Builder)
-`stable-gcc-build` branch and Android API 34 target with the KGSL kernel interface.
+`stable-gcc-build` branch and the KGSL kernel interface. The GCC cross-compilation sysroot remains at API 34, while Mesa's strict Android platform target is API 37 to match the Pixel 5's LineageOS runtime and its Vulkan extension allowlist.
 
-The workflow runs a host dependency preflight, builds the driver, checks the resulting ELF architecture, records its dynamic section and SHA-256, and packages the Magisk module.
+The workflow runs a host dependency preflight, verifies the exact Mesa tag and required Android extension allowlist entry, builds the driver with strict Android filtering, strips debug sections using LLVM, checks the resulting ELF architecture and required extension strings, records its dynamic section and SHA-256, and packages the Magisk module.
 
 ## Magisk overlay layout
 
