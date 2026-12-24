@@ -18,9 +18,47 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build patchelf unzip curl flex bison zip lld xz-utils ccache pkg-config python3 python3-pip git glslang-tools
-          python3 -m pip install --user --break-system-packages "meson>=1.4.0"
+          sudo apt-get install -y build-essential ninja-build patchelf unzip curl flex bison zip lld xz-utils ccache pkg-config python3 python3-pip python3-mako python3-yaml python3-packaging git glslang-tools
+          python3 -m pip install --user --break-system-packages "meson>=1.5.0"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Preflight host build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "== Tool versions =="
+          meson --version
+          ninja --version
+          glslangValidator --version
+          python3 --version
+          echo "== Validate Mesa 26.3.3 requirements =="
+          python3 - <<'PY'
+          import importlib, re, subprocess
+          from packaging.version import Version
+
+          meson = Version(subprocess.check_output(['meson', '--version'], text=True).strip())
+          if meson < Version('1.5.0'):
+              raise SystemExit(f'Meson {meson} is too old; Mesa 26.3.3 requires >=1.5.0')
+
+          output = subprocess.check_output(['glslangValidator', '--version'], text=True)
+          match = re.search(r'(?m)^\s*GLSLANG Version:\s*\d+:([0-9]+(?:\\.[0-9]+)+)', output)
+          if not match:
+              match = re.search(r'(?m)^\s*Glslang Version:\s*\d+:([0-9]+(?:\\.[0-9]+)+)', output)
+          if not match:
+              raise SystemExit('Could not parse glslangValidator version output:\\n' + output)
+          glslang = Version(match.group(1))
+          if glslang < Version('12.2.0'):
+              raise SystemExit(f'glslang {glslang} is too old; Turnip BVH build requires >=12.2.0')
+
+          for module in ('mako', 'packaging', 'yaml'):
+              importlib.import_module(module)
+              print(f'Python module OK: {module}')
+
+          for program in ('gcc', 'g++', 'ninja', 'patchelf', 'flex', 'bison', 'zip', 'curl', 'git'):
+              if subprocess.run(['bash', '-lc', f'command -v {program}'], stdout=subprocess.DEVNULL).returncode:
+                  raise SystemExit(f'Missing required host command: {program}')
+          print(f'Meson OK: {meson}; glslang OK: {glslang}; Python modules OK')
+          PY
 
       - name: Get upstream Android Turnip Magisk builder
         run: |
