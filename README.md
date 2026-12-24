@@ -7,8 +7,8 @@ Pixel 5 / redfin (Adreno 620).
 
 GitHub Actions builds the module using the upstream
 [v3kt0r-87/Mesa-Turnip-Builder](https://github.com/v3kt0r-87/Mesa-Turnip-Builder)
-`stable-gcc-build` branch. That builder currently pins Mesa 26.3.1 and targets
-Android API 34 with the KGSL kernel interface.
+`stable-gcc-build` branch. The workflow overrides the builder's Mesa version
+pin to **26.3.3** and targets Android API 34 with the KGSL kernel interface.
 
 1. Open the **Actions** tab.
 2. Select **Build Pixel 5 Turnip Magisk module**.
