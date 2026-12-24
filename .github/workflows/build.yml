@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - name: Install build dependencies
         run: |
@@ -27,44 +27,39 @@ jobs:
           git clone --depth 1 --branch stable-gcc-build https://github.com/v3kt0r-87/Mesa-Turnip-Builder.git upstream-builder
           test -f upstream-builder/build-turnip.sh
           test -f upstream-builder/patches/20-default-env.py
-          # Override the upstream builder's Mesa pin with the requested release.
           sed -i 's/^mesa_ver="[^"]*"/mesa_ver="26.3.3"/' upstream-builder/build-turnip.sh
-          grep -q '^mesa_ver="26.3.3"
+          grep -Fx 'mesa_ver="26.3.3"' upstream-builder/build-turnip.sh
+          grep -Fx 'sdkver="34"' upstream-builder/build-turnip.sh
+          curl -fIL "https://gitlab.freedesktop.org/mesa/mesa/-/archive/mesa-26.3.3/mesa-mesa-26.3.3.zip?ref_type=tags"
+
       - name: Build Turnip and package Magisk module
         working-directory: upstream-builder
+        shell: bash
         run: |
-          bash build-turnip.sh
+          set -o pipefail
+          bash -x build-turnip.sh 2>&1 | tee ../turnip-build.log
           ZIP="$(find turnip_workdir -maxdepth 1 -type f -name '*MAGISK*.zip' -print -quit)"
           test -n "$ZIP"
           unzip -t "$ZIP"
           mkdir -p ../release
-          cp "$ZIP" ../release/Pixel5-Adreno620-Turnip-Magisk.zip
-          sha256sum ../release/Pixel5-Adreno620-Turnip-Magisk.zip | tee ../release/SHA256SUMS.txt
+          cp "$ZIP" ../release/Pixel5-Adreno620-Turnip-26.3.3-Magisk.zip
+          sha256sum ../release/Pixel5-Adreno620-Turnip-26.3.3-Magisk.zip | tee ../release/SHA256SUMS.txt
+          unzip -l ../release/Pixel5-Adreno620-Turnip-26.3.3-Magisk.zip
 
-      - name: Upload flashable module
+      - name: Upload build log
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Pixel5-Adreno620-Turnip-Magisk
-          path: release/*
-          if-no-files-found: error
-          retention-days: 30
- upstream-builder/build-turnip.sh
-
-      - name: Build Turnip and package Magisk module
-        working-directory: upstream-builder
-        run: |
-          bash build-turnip.sh
-          ZIP="$(find turnip_workdir -maxdepth 1 -type f -name '*MAGISK*.zip' -print -quit)"
-          test -n "$ZIP"
-          unzip -t "$ZIP"
-          mkdir -p ../release
-          cp "$ZIP" ../release/Pixel5-Adreno620-Turnip-Magisk.zip
-          sha256sum ../release/Pixel5-Adreno620-Turnip-Magisk.zip | tee ../release/SHA256SUMS.txt
+          name: turnip-build-log
+          path: turnip-build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload flashable module
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Pixel5-Adreno620-Turnip-Magisk
+          name: Pixel5-Adreno620-Turnip-26.3.3-Magisk
           path: release/*
           if-no-files-found: error
           retention-days: 30
