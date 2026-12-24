@@ -265,6 +265,10 @@ jobs:
           sed -i "s#^description=.*#description=Mesa ${MESA_VERSION} Turnip Vulkan driver for Pixel 5 redfin (Adreno 620).#" "$PATCHDIR/module.prop"
           sed -i '/^updateJson=/d' "$PATCHDIR/module.prop"
           printf 'updateJson=https://raw.githubusercontent.com/carlandomagic/pixel5-turnip-magisk/main/update.json\n' >> "$PATCHDIR/module.prop"
+          (( VERSION_CODE > 20261225 && VERSION_CODE <= 2147483647 ))
+          grep -Fx "version=$MODULE_VERSION" "$PATCHDIR/module.prop"
+          grep -Fx "versionCode=$VERSION_CODE" "$PATCHDIR/module.prop"
+          grep -Fx 'updateJson=https://raw.githubusercontent.com/carlandomagic/pixel5-turnip-magisk/main/update.json' "$PATCHDIR/module.prop"
 
           python3 - <<'PY'
           import json, os
