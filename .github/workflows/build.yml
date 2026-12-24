@@ -32,9 +32,14 @@ jobs:
           source versions.env
           [[ "$MESA_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$BUILDER_REF" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ANDROID_SYSROOT_API" =~ ^[0-9]+$ ]]
+          [[ "$ANDROID_PLATFORM_API" =~ ^[0-9]+$ ]]
+          (( ANDROID_PLATFORM_API >= 35 ))
           echo "MESA_VERSION=$MESA_VERSION" >> "$GITHUB_ENV"
           echo "BUILDER_REF=$BUILDER_REF" >> "$GITHUB_ENV"
           echo "BUILDER_SHORT=${BUILDER_REF:0:7}" >> "$GITHUB_ENV"
+          echo "ANDROID_SYSROOT_API=$ANDROID_SYSROOT_API" >> "$GITHUB_ENV"
+          echo "ANDROID_PLATFORM_API=$ANDROID_PLATFORM_API" >> "$GITHUB_ENV"
 
       - name: Install build dependencies
         run: |
@@ -53,14 +58,14 @@ jobs:
           llvm-strip --version
           glslangValidator --version
           python3 --version
-          echo "== Validate Mesa 26.3.3 requirements =="
+          echo "== Validate Mesa $MESA_VERSION build requirements =="
           python3 - <<'PY'
           import importlib, re, subprocess
           from packaging.version import Version
 
           meson = Version(subprocess.check_output(['meson', '--version'], text=True).strip())
           if meson < Version('1.5.0'):
-              raise SystemExit(f'Meson {meson} is too old; Mesa 26.3.3 requires >=1.5.0')
+              raise SystemExit(f'Meson {meson} is too old; Mesa {__import__("os").environ.get("MESA_VERSION")} requires >=1.5.0')
 
           output = subprocess.check_output(['glslangValidator', '--version'], text=True)
           match = re.search(r'(?m)^\s*GLSLANG Version:\s*\d+:([0-9]+(?:\.[0-9]+)+)', output)
@@ -95,7 +100,8 @@ jobs:
           test -f upstream-builder/patches/20-default-env.py
           sed -i "s/^mesa_ver=\"[^\"]*\"/mesa_ver=\"$MESA_VERSION\"/" upstream-builder/build-turnip.sh
           grep -Fx "mesa_ver=\"$MESA_VERSION\"" upstream-builder/build-turnip.sh
-          grep -Fx 'sdkver="34"' upstream-builder/build-turnip.sh
+          sed -i "s/^sdkver=\"[^\"]*\"/sdkver=\"$ANDROID_SYSROOT_API\"/" upstream-builder/build-turnip.sh
+          grep -Fx "sdkver=\"$ANDROID_SYSROOT_API\"" upstream-builder/build-turnip.sh
           python3 - <<'PY'
           from pathlib import Path
           p = Path("upstream-builder/build-turnip.sh")
@@ -105,7 +111,7 @@ jobs:
           end = s.index(end_marker, start) + len(end_marker)
           new = "\n".join([
               "# Fetch the exact Mesa release from a GitHub mirror to avoid GitLab archive rate limits.",
-              'echo "Cloning Mesa 26.3.3 source..."',
+              'echo "Cloning Mesa $mesa_ver source..."',
               'git clone --depth 1 --branch "mesa-$mesa_ver" https://github.com/chaotic-cx/mesa-mirror.git "$mesadir"',
               'test -f "$mesadir/meson.build"',
               'cd "$mesadir"',
@@ -116,7 +122,8 @@ jobs:
           # platform level to Mesa so its Android Vulkan extension allowlist is correct.
           s = p.read_text()
           old = '    -Dplatform-sdk-version="$sdkver" \\\n'
-          new = '    -Dplatform-sdk-version=37 \\\n'
+          import os
+          new = f'    -Dplatform-sdk-version={os.environ["ANDROID_PLATFORM_API"]} \\\n'
           if s.count(old) != 1:
               raise SystemExit('Expected exactly one Meson platform-sdk-version argument')
           s = s.replace(old, new)
@@ -201,7 +208,7 @@ jobs:
 
           SDK="$(getprop ro.build.version.sdk)"
           [ -n "$SDK" ] || SDK="$(getprop ro.system.build.version.sdk)"
-          [ -n "$SDK" ] && [ "$SDK" -ge 34 ] || abort "Android API 34 or newer is required; detected: $SDK"
+          [ -n "$SDK" ] && [ "$SDK" -ge 35 ] || abort "Android API 35 or newer is required for the required Vulkan extension dependencies; detected: $SDK"
 
           DRIVER="$MODPATH/system/vendor/lib64/hw/vulkan.adreno.so"
           [ -f "$DRIVER" ] || abort "Turnip Vulkan driver is missing from the Magisk system/vendor overlay"
