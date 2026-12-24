@@ -27,6 +27,28 @@ jobs:
           git clone --depth 1 --branch stable-gcc-build https://github.com/v3kt0r-87/Mesa-Turnip-Builder.git upstream-builder
           test -f upstream-builder/build-turnip.sh
           test -f upstream-builder/patches/20-default-env.py
+          # Override the upstream builder's Mesa pin with the requested release.
+          sed -i 's/^mesa_ver="[^"]*"/mesa_ver="26.3.3"/' upstream-builder/build-turnip.sh
+          grep -q '^mesa_ver="26.3.3"
+      - name: Build Turnip and package Magisk module
+        working-directory: upstream-builder
+        run: |
+          bash build-turnip.sh
+          ZIP="$(find turnip_workdir -maxdepth 1 -type f -name '*MAGISK*.zip' -print -quit)"
+          test -n "$ZIP"
+          unzip -t "$ZIP"
+          mkdir -p ../release
+          cp "$ZIP" ../release/Pixel5-Adreno620-Turnip-Magisk.zip
+          sha256sum ../release/Pixel5-Adreno620-Turnip-Magisk.zip | tee ../release/SHA256SUMS.txt
+
+      - name: Upload flashable module
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pixel5-Adreno620-Turnip-Magisk
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
+ upstream-builder/build-turnip.sh
 
       - name: Build Turnip and package Magisk module
         working-directory: upstream-builder
