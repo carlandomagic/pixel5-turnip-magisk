@@ -18,7 +18,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build patchelf unzip curl flex bison zip lld xz-utils ccache pkg-config python3 python3-pip python3-mako python3-yaml python3-packaging git glslang-tools binutils
+          sudo apt-get install -y build-essential ninja-build patchelf unzip curl flex bison zip lld xz-utils ccache pkg-config python3 python3-pip python3-mako python3-yaml python3-packaging git glslang-tools binutils llvm
           python3 -m pip install --user --break-system-packages "meson>=1.5.0"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
@@ -29,6 +29,7 @@ jobs:
           echo "== Tool versions =="
           meson --version
           ninja --version
+          llvm-strip --version
           glslangValidator --version
           python3 --version
           echo "== Validate Mesa 26.3.3 requirements =="
@@ -54,7 +55,7 @@ jobs:
               importlib.import_module(module)
               print(f'Python module OK: {module}')
 
-          for program in ('gcc', 'g++', 'ninja', 'patchelf', 'flex', 'bison', 'zip', 'curl', 'git', 'readelf'):
+          for program in ('gcc', 'g++', 'ninja', 'patchelf', 'flex', 'bison', 'zip', 'curl', 'git', 'readelf', 'llvm-strip'):
               if subprocess.run(['bash', '-lc', f'command -v {program}'], stdout=subprocess.DEVNULL).returncode:
                   raise SystemExit(f'Missing required host command: {program}')
           print(f'Meson OK: {meson}; glslang OK: {glslang}; Python modules OK')
@@ -83,8 +84,36 @@ jobs:
               'cd "$mesadir"',
           ])
           p.write_text(s[:start] + new + s[end:])
+
+          # Keep the GCC/NDK sysroot at API 34, but advertise the actual Android
+          # platform level to Mesa so its Android Vulkan extension allowlist is correct.
+          s = p.read_text()
+          old = '    -Dplatform-sdk-version="$sdkver" \\\n'
+          new = '    -Dplatform-sdk-version=37 \\\n'
+          if s.count(old) != 1:
+              raise SystemExit('Expected exactly one Meson platform-sdk-version argument')
+          s = s.replace(old, new)
+          old = '    -Dandroid-stub=true \\\n'
+          new = '    -Dandroid-stub=true \\\n    -Dandroid-strict=true \\\n'
+          if s.count(old) != 1:
+              raise SystemExit('Expected exactly one android-stub Meson argument')
+          s = s.replace(old, new)
+          old = '"$TARGET_STRIP" --strip-unneeded libvulkan_freedreno.so\n'
+          new = "\n".join([
+              'llvm-strip --strip-unneeded libvulkan_freedreno.so',
+              "if readelf -S libvulkan_freedreno.so | grep -q '\\.debug_'; then",
+              '    echo "LLVM strip left debug sections in the driver"',
+              '    exit 1',
+              'fi',
+              '',
+          ])
+          if s.count(old) != 1:
+              raise SystemExit('Expected exactly one cross-strip command')
+          p.write_text(s.replace(old, new))
           PY
           grep -A5 -B2 'Cloning Mesa 26.3.3 source' upstream-builder/build-turnip.sh
+          grep -F -- '-Dplatform-sdk-version=37' upstream-builder/build-turnip.sh
+          grep -F -- '-Dandroid-strict=true' upstream-builder/build-turnip.sh
 
       - name: Build Turnip and package Magisk module
         working-directory: upstream-builder
@@ -92,6 +121,8 @@ jobs:
         run: |
           set -euo pipefail
           bash -x build-turnip.sh 2>&1 | tee ../turnip-build.log
+          git -C turnip_workdir/mesa-mesa-26.3.3 describe --tags --exact-match HEAD | grep -Fx 'mesa-26.3.3'
+          grep -F '"VK_KHR_map_memory2": 35' turnip_workdir/mesa-mesa-26.3.3/src/vulkan/util/vk_extensions.py
           ZIP="$(find turnip_workdir -maxdepth 1 -type f -name '*MAGISK*.zip' -print -quit)"
           test -n "$ZIP"
           ZIP_ABS="$PWD/$ZIP"
@@ -117,6 +148,12 @@ jobs:
           readelf -h "$DRIVER"
           readelf -h "$DRIVER" | grep -Eq 'Class:[[:space:]]+ELF64'
           readelf -h "$DRIVER" | grep -Eq 'Machine:.*AArch64'
+          if readelf -S "$DRIVER" | grep -q '\.debug_'; then
+            echo "Packaged driver still contains debug sections"
+            exit 1
+          fi
+          strings "$DRIVER" | grep -Fx 'VK_KHR_map_memory2'
+          strings "$DRIVER" | grep -Fx 'VK_EXT_map_memory_placed'
           echo "== Driver dynamic dependencies =="
           readelf -d "$DRIVER" | tee ../release/turnip-dynamic-section.txt
           echo "== Driver size and hash =="
