@@ -55,6 +55,8 @@ jobs:
           cat > versions.env <<EOF
           MESA_VERSION=$NEW_MESA_VERSION
           BUILDER_REF=$NEW_BUILDER_REF
+          ANDROID_SYSROOT_API=$ANDROID_SYSROOT_API
+          ANDROID_PLATFORM_API=$ANDROID_PLATFORM_API
           EOF
           echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "Updated Mesa $MESA_VERSION -> $NEW_MESA_VERSION"
@@ -75,7 +77,11 @@ jobs:
             - Mesa source: latest stable numeric tag from `chaotic-cx/mesa-mirror`.
             - Android builder: current `stable-gcc-build` commit from `v3kt0r-87/Mesa-Turnip-Builder`.
 
-            The pull request build must pass before this can be merged. No release is published from this branch.
-          labels: |
-            dependencies
-            automated
+            A dedicated build is dispatched for this branch. Review its result before merging.
+            No release is published from this branch.
+
+      - name: Dispatch build for the proposed update
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run build.yml --ref automation/update-turnip-upstream
