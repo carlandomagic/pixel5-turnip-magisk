@@ -18,7 +18,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build patchelf unzip curl flex bison zip lld xz-utils ccache pkg-config python3 python3-pip python3-mako python3-yaml python3-packaging git glslang-tools
+          sudo apt-get install -y build-essential ninja-build patchelf unzip curl flex bison zip lld xz-utils ccache pkg-config python3 python3-pip python3-mako python3-yaml python3-packaging git glslang-tools binutils
           python3 -m pip install --user --break-system-packages "meson>=1.5.0"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
@@ -41,9 +41,9 @@ jobs:
               raise SystemExit(f'Meson {meson} is too old; Mesa 26.3.3 requires >=1.5.0')
 
           output = subprocess.check_output(['glslangValidator', '--version'], text=True)
-          match = re.search(r'(?m)^\s*GLSLANG Version:\s*\d+:([0-9]+(?:\.[0-9]+)+)', output)
+          match = re.search(r'(?m)^\\s*GLSLANG Version:\\s*\\d+:([0-9]+(?:\\.[0-9]+)+)', output)
           if not match:
-              match = re.search(r'(?m)^\s*Glslang Version:\s*\d+:([0-9]+(?:\.[0-9]+)+)', output)
+              match = re.search(r'(?m)^\\s*Glslang Version:\\s*\\d+:([0-9]+(?:\\.[0-9]+)+)', output)
           if not match:
               raise SystemExit('Could not parse glslangValidator version output:\\n' + output)
           glslang = Version(match.group(1))
@@ -54,7 +54,7 @@ jobs:
               importlib.import_module(module)
               print(f'Python module OK: {module}')
 
-          for program in ('gcc', 'g++', 'ninja', 'patchelf', 'flex', 'bison', 'zip', 'curl', 'git'):
+          for program in ('gcc', 'g++', 'ninja', 'patchelf', 'flex', 'bison', 'zip', 'curl', 'git', 'readelf'):
               if subprocess.run(['bash', '-lc', f'command -v {program}'], stdout=subprocess.DEVNULL).returncode:
                   raise SystemExit(f'Missing required host command: {program}')
           print(f'Meson OK: {meson}; glslang OK: {glslang}; Python modules OK')
@@ -97,7 +97,7 @@ jobs:
         working-directory: upstream-builder
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
           bash -x build-turnip.sh 2>&1 | tee ../turnip-build.log
           ZIP="$(find turnip_workdir -maxdepth 1 -type f -name '*MAGISK*.zip' -print -quit)"
           test -n "$ZIP"
@@ -106,50 +106,93 @@ jobs:
           FINAL_ZIP="$PWD/../release/Pixel5-Adreno620-Turnip-26.3.3-Magisk.zip"
           mkdir -p "$PATCHDIR" ../release
           unzip "$ZIP_ABS" -d "$PATCHDIR"
-          
-          # Pixel 5 uses /vendor directly; /system/vendor is a symlink to it.
-          # Keep one overlay target to avoid duplicate/conflicting mounts.
-          rm -rf "$PATCHDIR/system"
-          
+
+          # Magisk module overlays must live under system/. A top-level vendor/
+          # directory is not a valid substitute and will remain unmounted.
+          DRIVER_SOURCE="$PATCHDIR/vendor/lib64/hw/vulkan.adreno.so"
+          if [ ! -f "$DRIVER_SOURCE" ]; then
+            echo "Expected upstream driver missing: $DRIVER_SOURCE"
+            find "$PATCHDIR" -maxdepth 6 -type f -print
+            exit 1
+          fi
+          mkdir -p "$PATCHDIR/system/vendor/lib64/hw"
+          mv "$DRIVER_SOURCE" "$PATCHDIR/system/vendor/lib64/hw/vulkan.adreno.so"
+          rm -rf "$PATCHDIR/vendor"
+
+          DRIVER="$PATCHDIR/system/vendor/lib64/hw/vulkan.adreno.so"
+          echo "== Driver ELF header =="
+          readelf -h "$DRIVER"
+          readelf -h "$DRIVER" | grep -Eq 'Class:[[:space:]]+ELF64'
+          readelf -h "$DRIVER" | grep -Eq 'Machine:.*AArch64'
+          echo "== Driver dynamic dependencies =="
+          readelf -d "$DRIVER" | tee ../release/turnip-dynamic-section.txt
+          echo "== Driver size and hash =="
+          ls -lh "$DRIVER"
+          sha256sum "$DRIVER" | tee ../release/turnip-driver.sha256
+
           # Replace the generic upstream installer with device-specific checks.
           cat > "$PATCHDIR/customize.sh" <<'INSTALLER'
           ui_print "Checking Pixel 5 compatibility..."
           DEVICE="$(getprop ro.product.device)"
           [ "$DEVICE" = "redfin" ] || abort "This module is for Pixel 5 (redfin); detected: $DEVICE"
-          
+
           ABI="$(getprop ro.product.cpu.abi)"
           [ "$ABI" = "arm64-v8a" ] || abort "64-bit ARM userspace required; detected: $ABI"
-          
-          # Do not rely on ro.hardware.vulkan: it is not consistently populated across ROMs.
+
           [ -f /vendor/lib64/hw/vulkan.adreno.so ] || abort "Stock Adreno Vulkan HAL not found under /vendor"
           [ -c /dev/kgsl-3d0 ] || abort "KGSL device /dev/kgsl-3d0 is missing"
-          
+
           SDK="$(getprop ro.build.version.sdk)"
           [ -n "$SDK" ] || SDK="$(getprop ro.system.build.version.sdk)"
           [ -n "$SDK" ] && [ "$SDK" -ge 34 ] || abort "Android API 34 or newer is required; detected: $SDK"
-          
-          DRIVER="$MODPATH/vendor/lib64/hw/vulkan.adreno.so"
-          [ -f "$DRIVER" ] || abort "Turnip Vulkan driver is missing from the module"
-          
-          set_perm_recursive "$MODPATH/vendor" 0 0 0755 0644
+
+          DRIVER="$MODPATH/system/vendor/lib64/hw/vulkan.adreno.so"
+          [ -f "$DRIVER" ] || abort "Turnip Vulkan driver is missing from the Magisk system/vendor overlay"
+          [ "$(od -An -tx1 -N4 "$DRIVER" | tr -d ' \\n')" = "7f454c46" ] || abort "Turnip driver is not a valid ELF file"
+
+          set_perm_recursive "$MODPATH/system" 0 0 0755 0644
           set_perm "$DRIVER" 0 0 0644 u:object_r:same_process_hal_file:s0
-          ui_print "Pixel 5 checks passed. Turnip will overlay /vendor/lib64/hw/vulkan.adreno.so."
+          ui_print "Pixel 5 checks passed."
+          ui_print "Turnip will overlay /vendor/lib64/hw/vulkan.adreno.so through system/vendor."
           ui_print "No stock files or GPU caches will be deleted."
           INSTALLER
-          
-          # Cache deletion is unnecessary and can cause avoidable app recompilation.
+
           cat > "$PATCHDIR/uninstall.sh" <<'UNINSTALL'
           #!/system/bin/sh
           # Magisk removes the module overlay; leave application caches untouched.
           UNINSTALL
-          
+
+          # A Magisk Manager action for collecting a compact runtime diagnostic.
+          cat > "$PATCHDIR/action.sh" <<'ACTION'
+          #!/system/bin/sh
+          MODDIR="${0%/*}"
+          OUT="/sdcard/Download/turnip-pixel5-diagnostics.txt"
+          {
+            echo "=== DEVICE ==="
+            getprop ro.product.device
+            getprop ro.build.version.sdk
+            getprop ro.product.cpu.abi
+            echo "=== MODULE ==="
+            cat "$MODDIR/module.prop"
+            echo "=== MODULE DRIVER ==="
+            ls -lZ "$MODDIR/system/vendor/lib64/hw/vulkan.adreno.so"
+            echo "=== ACTIVE DRIVER ==="
+            ls -lZ /vendor/lib64/hw/vulkan.adreno.so
+            echo "=== KGSL ==="
+            ls -lZ /dev/kgsl-3d0
+            cat /sys/class/kgsl/kgsl-3d0/gpu_model 2>/dev/null
+            echo "=== RECENT GRAPHICS LOGS ==="
+            logcat -d -v threadtime 2>/dev/null | grep -Ei 'vulkan|turnip|freedreno|adreno|kgsl|hw_get_module|dlopen' | tail -150
+          } > "$OUT" 2>&1
+          ui_print "Diagnostics saved to $OUT"
+          ACTION
+
           sed -i 's/^name=.*/name=Freedreno Turnip Vulkan Driver (Pixel 5)/' "$PATCHDIR/module.prop"
-          sed -i 's/^versionCode=.*/versionCode=20261224/' "$PATCHDIR/module.prop"
+          sed -i 's/^versionCode=.*/versionCode=20261225/' "$PATCHDIR/module.prop"
           sed -i 's#^description=.*#description=Mesa 26.3.3 Turnip Vulkan driver for Pixel 5 redfin (Adreno 620).#' "$PATCHDIR/module.prop"
-          # Do not advertise the upstream builder's update feed for this device-specific module.
           sed -i '/^updateJson=/d' "$PATCHDIR/module.prop"
-          
-          chmod 0755 "$PATCHDIR/customize.sh" "$PATCHDIR/uninstall.sh"
+
+          chmod 0755 "$PATCHDIR/customize.sh" "$PATCHDIR/uninstall.sh" "$PATCHDIR/action.sh"
           (cd "$PATCHDIR" && zip -qr "$FINAL_ZIP" .)
           unzip -t "$FINAL_ZIP"
           sha256sum "$FINAL_ZIP" | tee ../release/SHA256SUMS.txt
@@ -164,7 +207,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload flashable module
+      - name: Upload flashable module and audit files
         if: success()
         uses: actions/upload-artifact@v4
         with:
