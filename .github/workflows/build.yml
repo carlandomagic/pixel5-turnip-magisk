@@ -30,7 +30,30 @@ jobs:
           sed -i 's/^mesa_ver="[^"]*"/mesa_ver="26.3.3"/' upstream-builder/build-turnip.sh
           grep -Fx 'mesa_ver="26.3.3"' upstream-builder/build-turnip.sh
           grep -Fx 'sdkver="34"' upstream-builder/build-turnip.sh
-          curl -fIL "https://gitlab.freedesktop.org/mesa/mesa/-/archive/mesa-26.3.3/mesa-mesa-26.3.3.zip?ref_type=tags"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("upstream-builder/build-turnip.sh")
+          s = p.read_text()
+          old = '''# Download Mesa source
+          echo "Downloading Latest Mesa source ..." $'\\n'
+          curl -sSL --fail "$mesaver" --output "$mesadir".zip
+
+          [ -t 1 ] && clear || true
+
+          echo "Extracting Mesa source..." $'\\n'
+          unzip "$mesadir".zip &> /dev/null
+          rm -f "$mesadir".zip
+          cd $mesadir'''
+          new = '''# Fetch the exact Mesa release from a GitHub mirror to avoid GitLab archive rate limits.
+          echo "Cloning Mesa 26.3.3 source..."
+          git clone --depth 1 --branch "mesa-$mesa_ver" https://github.com/chaotic-cx/mesa-mirror.git "$mesadir"
+          test -f "$mesadir/meson.build"
+          cd "$mesadir"'''
+          if old not in s:
+              raise SystemExit("Could not locate upstream Mesa download block; refusing to build an unpatched script.")
+          p.write_text(s.replace(old, new, 1))
+          PY
+          grep -A5 -B2 'Cloning Mesa 26.3.3 source' upstream-builder/build-turnip.sh
 
       - name: Build Turnip and package Magisk module
         working-directory: upstream-builder
