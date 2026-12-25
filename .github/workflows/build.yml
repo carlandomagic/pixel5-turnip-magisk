@@ -109,9 +109,15 @@ jobs:
           from pathlib import Path
           p = Path("upstream-builder/build-turnip.sh")
           s = p.read_text()
-          start = s.index("# Download Mesa source")
-          end_marker = "cd $mesadir"
-          end = s.index(end_marker, start) + len(end_marker)
+          import re
+          start_marker = "# Download Mesa source"
+          if s.count(start_marker) != 1:
+              raise SystemExit("Expected exactly one Mesa source download section")
+          start = s.index(start_marker)
+          cd_match = re.search(r'(?m)^cd ["\x27]?\$mesadir["\x27]?\s*$', s[start:])
+          if not cd_match:
+              raise SystemExit("Could not locate the Mesa source-directory change after the download section")
+          end = start + cd_match.end()
           new = "\n".join([
               "# Fetch the exact Mesa release from a GitHub mirror to avoid GitLab archive rate limits.",
               'echo "Cloning Mesa $mesa_ver source..."',
@@ -158,8 +164,10 @@ jobs:
         run: |
           set -euo pipefail
           bash -x build-turnip.sh 2>&1 | tee ../turnip-build.log
-          git -C "turnip_workdir/mesa-mesa-$MESA_VERSION" describe --tags --exact-match HEAD | grep -Fx "mesa-$MESA_VERSION"
-          grep -F '"VK_KHR_map_memory2": 35' "turnip_workdir/mesa-mesa-$MESA_VERSION/src/vulkan/util/vk_extensions.py"
+          MESA_SOURCE_DIR="$(find turnip_workdir -mindepth 1 -maxdepth 1 -type d -name 'mesa-*' -print -quit)"
+          test -n "$MESA_SOURCE_DIR"
+          git -C "$MESA_SOURCE_DIR" describe --tags --exact-match HEAD | grep -Fx "mesa-$MESA_VERSION"
+          grep -F '"VK_KHR_map_memory2": 35' "$MESA_SOURCE_DIR/src/vulkan/util/vk_extensions.py"
           ZIP="$(find turnip_workdir -maxdepth 1 -type f -name '*MAGISK*.zip' -print -quit)"
           test -n "$ZIP"
           ZIP_ABS="$PWD/$ZIP"
