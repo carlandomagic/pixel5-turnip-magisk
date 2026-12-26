@@ -237,31 +237,6 @@ jobs:
           # Magisk removes the module overlay; leave application caches untouched.
           UNINSTALL
 
-          # A Magisk Manager action for collecting a compact runtime diagnostic.
-          cat > "$PATCHDIR/action.sh" <<'ACTION'
-          #!/system/bin/sh
-          MODDIR="${0%/*}"
-          OUT="/sdcard/Download/turnip-pixel5-diagnostics.txt"
-          {
-            echo "=== DEVICE ==="
-            getprop ro.product.device
-            getprop ro.build.version.sdk
-            getprop ro.product.cpu.abi
-            echo "=== MODULE ==="
-            cat "$MODDIR/module.prop"
-            echo "=== MODULE DRIVER ==="
-            ls -lZ "$MODDIR/system/vendor/lib64/hw/vulkan.adreno.so"
-            echo "=== ACTIVE DRIVER ==="
-            ls -lZ /vendor/lib64/hw/vulkan.adreno.so
-            echo "=== KGSL ==="
-            ls -lZ /dev/kgsl-3d0
-            cat /sys/class/kgsl/kgsl-3d0/gpu_model 2>/dev/null
-            echo "=== RECENT GRAPHICS LOGS ==="
-            logcat -d -v threadtime 2>/dev/null | grep -Ei 'vulkan|turnip|freedreno|adreno|kgsl|hw_get_module|dlopen' | tail -150
-          } > "$OUT" 2>&1
-          ui_print "Diagnostics saved to $OUT"
-          ACTION
-
           VERSION_CODE="$(( $(date -u +%Y%m%d) * 100 + GITHUB_RUN_NUMBER ))"
           MODULE_VERSION="${MESA_VERSION}-b${BUILDER_SHORT}"
           RELEASE_TAG="v${MESA_VERSION}-b${BUILDER_SHORT}-${GITHUB_SHA:0:7}"
@@ -291,7 +266,7 @@ jobs:
               f.write("\n")
           PY
 
-          chmod 0755 "$PATCHDIR/customize.sh" "$PATCHDIR/uninstall.sh" "$PATCHDIR/action.sh"
+          chmod 0755 "$PATCHDIR/customize.sh" "$PATCHDIR/uninstall.sh"
           (cd "$PATCHDIR" && zip -qr "$FINAL_ZIP" .)
           unzip -t "$FINAL_ZIP"
           sha256sum "$FINAL_ZIP" | tee ../release/SHA256SUMS.txt
