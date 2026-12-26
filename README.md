@@ -48,16 +48,6 @@ On the device, this overlays:
 
 The installer checks the Pixel 5 codename, 64-bit ARM userspace, Android API level, stock Adreno Vulkan HAL, KGSL device node, and driver ELF header. It applies the stock Vulkan HAL SELinux type `same_process_hal_file`.
 
-## Runtime diagnostics
-
-Open the module's **Action** button in Magisk to write:
-
-```
-/sdcard/Download/turnip-pixel5-diagnostics.txt
-```
-
-The report includes module metadata, module and active driver paths, KGSL identification, and recent Vulkan/Turnip/Freedreno log messages.
-
 ## Compatibility and recovery
 
 A successful compile and ELF validation do not prove runtime stability. The module is built for Pixel 5 Adreno 620/KGSL, but compatibility still depends on the device's Android and vendor combination. Android Vulkan HAL loading, KGSL initialization, Android buffer interoperability, synchronization, and application rendering must be tested on-device. The module does not force Android's system renderer or applications to use Vulkan.
