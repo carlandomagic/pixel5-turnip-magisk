@@ -176,19 +176,29 @@ jobs:
           mkdir -p "$PATCHDIR" ../release
           unzip "$ZIP_ABS" -d "$PATCHDIR"
 
-          # Magisk module overlays must live under system/. A top-level vendor/
-          # directory is not a valid substitute and will remain unmounted.
-          DRIVER_SOURCE="$PATCHDIR/vendor/lib64/hw/vulkan.adreno.so"
-          if [ ! -f "$DRIVER_SOURCE" ]; then
-            echo "Expected upstream driver missing: $DRIVER_SOURCE"
-            find "$PATCHDIR" -maxdepth 6 -type f -print
+          # Current upstream builds use system/vendor directly. Older pinned
+          # builders may also include a duplicate legacy vendor/ copy.
+          SYSTEM_DRIVER="$PATCHDIR/system/vendor/lib64/hw/vulkan.adreno.so"
+          LEGACY_DRIVER="$PATCHDIR/vendor/lib64/hw/vulkan.adreno.so"
+          if [ -f "$SYSTEM_DRIVER" ] && [ -f "$LEGACY_DRIVER" ]; then
+            if ! cmp -s "$SYSTEM_DRIVER" "$LEGACY_DRIVER"; then
+              echo "Conflicting system/vendor and legacy vendor driver files"
+              sha256sum "$SYSTEM_DRIVER" "$LEGACY_DRIVER"
+              exit 1
+            fi
+            rm "$LEGACY_DRIVER"
+          elif [ ! -f "$SYSTEM_DRIVER" ] && [ -f "$LEGACY_DRIVER" ]; then
+            mkdir -p "$(dirname "$SYSTEM_DRIVER")"
+            mv "$LEGACY_DRIVER" "$SYSTEM_DRIVER"
+          elif [ ! -f "$SYSTEM_DRIVER" ]; then
+            echo "Expected upstream driver missing from both supported module paths"
+            find "$PATCHDIR" -maxdepth 7 -type f -print
             exit 1
           fi
-          mkdir -p "$PATCHDIR/system/vendor/lib64/hw"
-          mv "$DRIVER_SOURCE" "$PATCHDIR/system/vendor/lib64/hw/vulkan.adreno.so"
-          rm -rf "$PATCHDIR/vendor"
+          # Remove only empty legacy directories; never delete unrelated payloads.
+          rmdir "$PATCHDIR/vendor/lib64/hw" "$PATCHDIR/vendor/lib64" "$PATCHDIR/vendor" 2>/dev/null || true
 
-          DRIVER="$PATCHDIR/system/vendor/lib64/hw/vulkan.adreno.so"
+          DRIVER="$SYSTEM_DRIVER"
           echo "== Driver ELF header =="
           readelf -h "$DRIVER"
           readelf -h "$DRIVER" | grep -Eq 'Class:[[:space:]]+ELF64'
